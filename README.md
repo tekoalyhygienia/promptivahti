@@ -19,7 +19,12 @@ Miksi tällä on väliä: jokainen korjauskierros lähettää koko keskustelun u
 
 Lyhyet kuittaukset, kuten `jatka`, `kyllä` ja `ok`, menevät aina läpi. Samoin lyhyessä ketjussa `korjaa tuo`, koska silloin on selvää, mihin se viittaa. Vinoviivalla alkavat komennot (`/compact`, `/help`) ohitetaan.
 
-Lisäksi vahti muistuttaa kerran, kun ketjussa on 30, 60 ja 100 viestiä, että `/compact` tai uusi istunto säästää. Muistutus ei estä viestiä.
+Lisäksi vahti antaa kaksi vinkkiä, jotka eivät estä viestiä:
+
+- **Aihe vaihtuu.** Kun ketjussa on vähintään 5 omaa viestiä ja uusi viesti alkaa esimerkiksi sanoilla "toinen asia" tai "jotain ihan muuta", tai siinä ei ole yhtään yhteistä sisältösanaa viimeisimpien viestien kanssa, vahti ehdottaa uutta istuntoa tai `/clear`-komentoa. Vinkki näytetään enintään kerran 10 viestin välein.
+- **Ketju on pitkä.** Vahti muistuttaa kerran, kun ketjussa on 15, 30, 60 ja 100 viestiä, että `/compact` tai uusi istunto säästää.
+
+Aiheen tunnistus on karkea, ja siksi se on pelkkä vinkki eikä pysäytys.
 
 ## Ohitus
 
@@ -90,6 +95,7 @@ Ympäristömuuttujat:
 | `PROMPTIVAHTI` | päällä | `off` kytkee vahdin pois. |
 | `PROMPTIVAHTI_OHITUS` | `--` | Ohitusmerkki viestin alussa. |
 | `PROMPTIVAHTI_PITKA_KETJU` | `20` | Monestako omasta viestistä alkaen "korjaa tuo" pysäytetään. |
+| `PROMPTIVAHTI_AIHE_KETJU` | `5` | Monestako omasta viestistä alkaen aiheen vaihtumista seurataan. |
 
 Sanastot ja säännöt ovat tiedoston `claude-code/promptivahti.py` alussa. Niitä voi täydentää suoraan.
 
@@ -103,7 +109,7 @@ Testit ajavat hookin oikeana prosessina hyvillä ja huonoilla esimerkkiprompteil
 
 ## Miten se toimii
 
-Vahti on Claude Coden `UserPromptSubmit`-hook. Claude Code ajaa sen jokaisen lähetetyn promptin kohdalla ennen kuin mitään lähtee mallille. Hook saa promptin ja keskusteluhistorian polun. Historiasta se laskee vain omien viestien määrän eikä lue niiden sisältöä. Pysäytys palautetaan muodossa `{"decision": "block", "reason": "…"}`, jolloin Claude Code näyttää syyn käyttäjälle eikä lähetä promptia mallille. Jos vahdissa tapahtuu virhe, se päästää promptin läpi.
+Vahti on Claude Coden `UserPromptSubmit`-hook. Claude Code ajaa sen jokaisen lähetetyn promptin kohdalla ennen kuin mitään lähtee mallille. Hook saa promptin ja keskusteluhistorian polun. Historiasta se laskee omien viestien määrän ja vertaa uuden viestin sanoja kymmenen viimeisimmän oman viestin sanoihin. Vertailu tehdään muistissa, eikä viestejä tallenneta minnekään. Pysäytys palautetaan muodossa `{"decision": "block", "reason": "…"}`, jolloin Claude Code näyttää syyn käyttäjälle eikä lähetä promptia mallille. Jos vahdissa tapahtuu virhe, se päästää promptin läpi.
 
 Vahti tallentaa väliaikaiskansioon (`$TMPDIR/promptivahti/`) vain viimeksi pysäytetyn promptin tiivisteen ja näytetyt muistutukset. Itse promptia se ei tallenna.
 

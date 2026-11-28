@@ -11,11 +11,15 @@ import unittest
 HOOK = os.path.join(os.path.dirname(__file__), "..", "claude-code", "promptivahti.py")
 
 
-def ketju(viesteja):
-    """Tekee väliaikaisen transkriptin, jossa on annettu määrä käyttäjän viestejä."""
+def ketju(viesteja, tekstit=None):
+    """Tekee väliaikaisen transkriptin, jossa on annettu määrä käyttäjän viestejä.
+
+    Jos tekstit on annettu, viestit kiertävät niitä. Muuten viestit ovat "viesti N".
+    """
     f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
     for i in range(viesteja):
-        f.write(json.dumps({"type": "user", "message": {"role": "user", "content": f"viesti {i}"}}) + "\n")
+        sisalto = tekstit[i % len(tekstit)] if tekstit else f"viesti {i}"
+        f.write(json.dumps({"type": "user", "message": {"role": "user", "content": sisalto}}) + "\n")
         f.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "vastaus"}]}}) + "\n")
     f.close()
     return f.name
@@ -26,12 +30,12 @@ class Promptivahti(unittest.TestCase):
         self.tila = tempfile.mkdtemp()
         self.n = 0
 
-    def aja(self, prompti, viesteja=2, session=None):
+    def aja(self, prompti, viesteja=2, session=None, tekstit=None):
         self.n += 1
         syote = {
             "hook_event_name": "UserPromptSubmit",
             "session_id": session or f"testi-{self.id()}-{self.n}",
-            "transcript_path": ketju(viesteja),
+            "transcript_path": ketju(viesteja, tekstit),
             "cwd": "/tmp",
             "prompt": prompti,
         }
@@ -119,6 +123,44 @@ class Promptivahti(unittest.TestCase):
         self.assertIn("/compact", t.get("systemMessage", ""))
         t = self.lapi("Lisää README.md:hen asennusohje.", viesteja=32, session="pitka")
         self.assertNotIn("systemMessage", t)
+
+    def test_muistutus_15_viestin_kohdalla(self):
+        t = self.lapi("Lisää README.md:hen asennusohje.", viesteja=15)
+        self.assertIn("/compact", t.get("systemMessage", ""))
+        self.assertNotIn("systemMessage", self.lapi("Lisää README.md:hen asennusohje.", viesteja=14))
+
+    # --- Aiheen vaihtuminen ---
+    LASKURI = [
+        "Lisää laskuriin kenttä sähköverkon päästökertoimelle.",
+        "Päästökertoimen oletusarvo pitää olla Yhdysvaltain sähköverkko.",
+        "Laskurin tulos näyttää väärää päästömäärää, tarkista kaava.",
+        "Sähköverkon valinnan pitää näkyä myös laskurin tuloksissa.",
+    ]
+
+    def test_aihe_vaihtuu_suora_maininta(self):
+        t = self.lapi("Toinen asia: miten Cloudflare Pagesin domain liitetään?",
+                      viesteja=8, tekstit=self.LASKURI)
+        self.assertIn("aihe näyttää vaihtuvan", t.get("systemMessage", ""))
+
+    def test_aihe_vaihtuu_ei_yhteisia_sanoja(self):
+        t = self.lapi("Kirjoita LinkedIn-postaus pienyrittäjille työpajan markkinoinnista, noin 120 sanaa.",
+                      viesteja=8, tekstit=self.LASKURI)
+        self.assertIn("aihe näyttää vaihtuvan", t.get("systemMessage", ""))
+
+    def test_sama_aihe_ei_vinkkia(self):
+        t = self.lapi("Laskurin päästökertoimen pyöristys näyttää oudolta, korjaa se kahteen desimaaliin.",
+                      viesteja=8, tekstit=self.LASKURI)
+        self.assertNotIn("systemMessage", t)
+
+    def test_lyhyt_ketju_ei_vinkkia(self):
+        t = self.lapi("Toinen asia: miten Cloudflare Pagesin domain liitetään?",
+                      viesteja=3, tekstit=self.LASKURI)
+        self.assertNotIn("systemMessage", t)
+
+    def test_aihevinkki_ei_toistu_heti(self):
+        p = "Toinen asia: miten Cloudflare Pagesin domain liitetään?"
+        self.assertIn("systemMessage", self.lapi(p, viesteja=8, session="aihe", tekstit=self.LASKURI))
+        self.assertNotIn("systemMessage", self.lapi(p, viesteja=9, session="aihe", tekstit=self.LASKURI))
 
     def test_rikkinainen_syote_ei_esta(self):
         p = subprocess.run([sys.executable, HOOK], input="ei jsonia",

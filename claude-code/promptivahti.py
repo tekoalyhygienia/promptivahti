@@ -28,7 +28,12 @@ OHITUS = os.environ.get("PROMPTIVAHTI_OHITUS", "--")
 # Montako omaa viestiä ketjussa, ennen kuin se lasketaan pitkäksi.
 PITKA_KETJU = int(os.environ.get("PROMPTIVAHTI_PITKA_KETJU", "20"))
 # Missä kohdissa näytetään (estämätön) muistutus ketjun pituudesta.
-MUISTUTUKSET = (30, 60, 100)
+MUISTUTUKSET = (15, 30, 60, 100)
+# Monennestako omasta viestistä alkaen vahti ehdottaa uutta keskustelua,
+# kun aihe näyttää vaihtuvan.
+AIHE_KETJU = int(os.environ.get("PROMPTIVAHTI_AIHE_KETJU", "5"))
+# Montako viimeisintä omaa viestiä aihevertailuun otetaan.
+AIHE_IKKUNA = 10
 # Kuinka kauan (s) saman promptin uudelleenlähetys ohittaa vahdin.
 UUSINTA_AIKA = 15 * 60
 TILA_KANSIO = os.path.join(tempfile.gettempdir(), "promptivahti")
@@ -113,6 +118,29 @@ KOHDE = re.compile(
     re.I,
 )
 
+# Suorat merkit aiheen vaihdosta viestin alussa.
+AIHE_VAIHTUU = re.compile(
+    r"^\s*(toinen asia|toisena asiana|toinen juttu|eri asia|ihan eri|aivan eri|"
+    r"sitten jotain (ihan |aivan )?muuta|jotain (ihan |aivan )?muuta|uusi aihe|"
+    r"vaihdetaan aihetta|aiheesta toiseen|another (thing|question|topic)|"
+    r"different (topic|question)|new topic|unrelated|on another note|"
+    r"switching topics?|change of topic)\b",
+    re.I,
+)
+
+# Yleiset sanat, joita ei lasketa aiheen tunnisteiksi.
+YLEISSANAT = {
+    "että", "joka", "jotka", "mikä", "mitä", "miten", "miksi", "missä",
+    "kanssa", "myös", "vielä", "sitten", "kuin", "koska", "mutta", "tämä",
+    "tämän", "tässä", "tuon", "sitä", "niin", "kaikki", "voisitko", "voitko",
+    "haluan", "haluaisin", "pitää", "pitäisi", "tarvitsen", "olisi", "ovat",
+    "olla", "ollut", "tehdä", "tehdään", "jotain", "jonkin", "lisää",
+    "kerro", "katso", "tarkista", "korjaa", "kirjoita", "kiitos", "please",
+    "that", "this", "with", "from", "have", "would", "could", "should",
+    "what", "which", "about", "there", "their", "these", "those", "make",
+    "need", "want", "into", "also", "just", "some", "then", "than", "when",
+}
+
 TIIVISTYS = re.compile(r'"isCompactSummary":\s*true|"compact_boundary"')
 
 # --- Apufunktiot ------------------------------------------------------------
@@ -127,15 +155,21 @@ def normalisoi(teksti):
 
 
 def omat_viestit(transcript_path):
-    """Laskee käyttäjän omat viestit ketjussa viimeisimmän tiivistyksen jälkeen."""
+    """Laskee käyttäjän omat viestit ketjussa viimeisimmän tiivistyksen jälkeen.
+
+    Palauttaa (määrä, viimeisimmät viestit). Viestit luetaan vain aihevertailua
+    varten tämän ajon muistissa, eikä niitä tallenneta minnekään.
+    """
     if not transcript_path or not os.path.isfile(transcript_path):
-        return 0
+        return 0, []
     maara = 0
+    viimeiset = []
     try:
         with open(transcript_path, encoding="utf-8") as f:
             for rivi in f:
                 if TIIVISTYS.search(rivi):
                     maara = 0
+                    viimeiset = []
                     continue
                 if '"user"' not in rivi:
                     continue
@@ -148,9 +182,10 @@ def omat_viestit(transcript_path):
                 sisalto = (o.get("message") or {}).get("content")
                 if isinstance(sisalto, str) and not sisalto.startswith("<"):
                     maara += 1
+                    viimeiset = (viimeiset + [sisalto])[-AIHE_IKKUNA:]
     except OSError:
-        return 0
-    return maara
+        return 0, []
+    return maara, viimeiset
 
 
 def tila_polku(session_id):
@@ -251,18 +286,58 @@ def tarkista(prompti, viesteja):
     return None
 
 
+def aihesanat(teksti):
+    """Sisältösanojen alut (5 merkkiä), jotta taivutusmuodot osuvat yhteen."""
+    return {w[:5] for w in sanat(teksti)
+            if len(w) >= 4 and w not in YLEISSANAT and not w.isdigit()}
+
+
+def aihe_vaihtuu(prompti, viesteja, aiemmat):
+    """Karkea arvio: vaihtuuko aihe pitkässä ketjussa?
+
+    Suora maininta ("toinen asia") riittää. Muuten vaaditaan, ettei uudessa
+    viestissä ole yhtään yhteistä sisältösanaa viimeisimpien viestien kanssa.
+    """
+    if viesteja < AIHE_KETJU:
+        return False
+    if AIHE_VAIHTUU.search(prompti):
+        return True
+    uudet = aihesanat(prompti)
+    if len(uudet) < 4 or len(aiemmat) < 3:
+        return False
+    vanhat = set()
+    for v in aiemmat:
+        vanhat |= aihesanat(v)
+    return not (uudet & vanhat)
+
+
+def aihevinkki(prompti, viesteja, aiemmat, tila):
+    """Estämätön ehdotus uudesta keskustelusta, enintään kerran 10 viestin välein."""
+    if not aihe_vaihtuu(prompti, viesteja, aiemmat):
+        return None
+    edellinen = tila.get("aihevinkki")
+    if edellinen is not None and viesteja - edellinen < 10:
+        return None
+    tila["aihevinkki"] = viesteja
+    return (
+        "Promptivahti: aihe näyttää vaihtuvan. Uusi istunto tai /clear on "
+        "kevyempi, koska malli ei lue vanhaa ketjua jokaisella viestillä. "
+        "Jos tarvitset aiempaa, pyydä ensin lyhyt yhteenveto ja liitä se mukaan."
+    )
+
+
 def muistutus(viesteja, tila):
     """Estämätön muistutus ketjun pituudesta, kerran kutakin rajaa kohden."""
     naytetyt = set(tila.get("muistutukset", []))
-    for raja in MUISTUTUKSET:
-        if viesteja >= raja and raja not in naytetyt:
-            naytetyt.add(raja)
-            tila["muistutukset"] = sorted(naytetyt)
-            return (
-                f"Promptivahti: ketjussa on noin {viesteja} viestiä. Jokainen "
-                "viesti lähettää koko ketjun uudelleen, joten /compact tai uusi "
-                "istunto aiheen vaihtuessa säästää selvästi."
-            )
+    ylitetyt = {raja for raja in MUISTUTUKSET if viesteja >= raja}
+    if ylitetyt - naytetyt:
+        # Kaikki ohitetut rajat merkitään näytetyiksi, jotta muistutus tulee kerran.
+        tila["muistutukset"] = sorted(naytetyt | ylitetyt)
+        return (
+            f"Promptivahti: ketjussa on noin {viesteja} viestiä. Jokainen "
+            "viesti lähettää koko ketjun uudelleen, joten /compact tai uusi "
+            "istunto aiheen vaihtuessa säästää selvästi."
+        )
     return None
 
 
@@ -288,7 +363,7 @@ def main():
         return 0
 
     tila = lue_tila(session_id)
-    viesteja = omat_viestit(syote.get("transcript_path"))
+    viesteja, aiemmat = omat_viestit(syote.get("transcript_path"))
 
     # Sama prompti uudelleen pian eston jälkeen: käyttäjä haluaa sen sellaisenaan.
     edellinen = tila.get("estetty") or {}
@@ -311,7 +386,7 @@ def main():
         print(json.dumps({"decision": "block", "reason": syy}, ensure_ascii=False))
         return 0
 
-    viesti = muistutus(viesteja, tila)
+    viesti = aihevinkki(teksti, viesteja, aiemmat, tila) or muistutus(viesteja, tila)
     if viesti:
         kirjoita_tila(session_id, tila)
         print(json.dumps({"systemMessage": viesti}, ensure_ascii=False))
