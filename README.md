@@ -97,7 +97,7 @@ Ympäristömuuttujat:
 | `PROMPTIVAHTI_PITKA_KETJU` | `20` | Monestako omasta viestistä alkaen "korjaa tuo" pysäytetään. |
 | `PROMPTIVAHTI_AIHE_KETJU` | `5` | Monestako omasta viestistä alkaen aiheen vaihtumista seurataan. |
 
-Sanastot ja säännöt ovat tiedoston `claude-code/promptivahti.py` alussa. Niitä voi täydentää suoraan.
+Sanastot, säännöt, rajat ja vinkkien tekstit ovat tiedostossa `claude-code/saannot.json`. Niitä voi täydentää suoraan. Aja testit muutoksen jälkeen.
 
 ## Testit
 
@@ -105,7 +105,7 @@ Sanastot ja säännöt ovat tiedoston `claude-code/promptivahti.py` alussa. Niit
 python3 testit/test_promptivahti.py
 ```
 
-Testit ajavat hookin oikeana prosessina hyvillä ja huonoilla esimerkkiprompteilla. Lisäksi se on testattu Claude Coden versiolla 2.1.330 `--plugin-dir`-valitsimella: heikko prompti pysähtyi 83 millisekunnissa ilman yhtään mallikutsua.
+Testit ajavat hookin oikeana prosessina hyvillä ja huonoilla esimerkkiprompteilla. Lisäksi ne ajavat esimerkkitapaukset tiedostosta `testit/tapaukset.json`. Lisäksi se on testattu Claude Coden versiolla 2.1.330 `--plugin-dir`-valitsimella: heikko prompti pysähtyi 83 millisekunnissa ilman yhtään mallikutsua.
 
 ## Miten se toimii
 
@@ -127,8 +127,11 @@ promptivahti/
 ├── claude-code/                      itse plugin
 │   ├── .claude-plugin/plugin.json
 │   ├── hooks/hooks.json
-│   └── promptivahti.py               säännöt ja hook
-├── testit/test_promptivahti.py
+│   ├── promptivahti.py               hook
+│   └── saannot.json                  sanastot, säännöt ja vinkit
+├── testit/
+│   ├── test_promptivahti.py
+│   └── tapaukset.json                yhteiset esimerkkitapaukset
 ├── README.md
 └── LICENSE                           MIT
 ```

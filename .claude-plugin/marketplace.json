@@ -1,6 +1,9 @@
 {
   "name": "tekoalyhygienia",
-  "owner": { "name": "Tekoälyhygienia" },
+  "owner": {
+    "name": "Tekoälyhygienia"
+  },
+  "description": "Tekoälyhygienian työkalut Claude Codeen: vähemmän korjauskierroksia, sama tulos.",
   "plugins": [
     {
       "name": "promptivahti",

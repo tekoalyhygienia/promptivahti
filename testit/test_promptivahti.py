@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 HOOK = os.path.join(os.path.dirname(__file__), "..", "claude-code", "promptivahti.py")
+TAPAUKSET = os.path.join(os.path.dirname(__file__), "tapaukset.json")
 
 
 def ketju(viesteja, tekstit=None):
@@ -161,6 +162,25 @@ class Promptivahti(unittest.TestCase):
         p = "Toinen asia: miten Cloudflare Pagesin domain liitetään?"
         self.assertIn("systemMessage", self.lapi(p, viesteja=8, session="aihe", tekstit=self.LASKURI))
         self.assertNotIn("systemMessage", self.lapi(p, viesteja=9, session="aihe", tekstit=self.LASKURI))
+
+    def test_yhteiset_tapaukset(self):
+        """Samat esimerkit, jotka selainlaajennuksen testit ajavat (testit/tapaukset.json)."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("promptivahti", HOOK)
+        pv = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pv)
+        with open(TAPAUKSET, encoding="utf-8") as f:
+            t = json.load(f)
+        for tapaus in t["tarkistus"]:
+            with self.subTest(prompti=tapaus["prompti"], viesteja=tapaus["viesteja"]):
+                tulos = pv.tarkista(tapaus["prompti"], tapaus["viesteja"])
+                self.assertEqual(tulos[0] if tulos else None, tapaus["odotus"])
+                if tapaus.get("sisaltaa"):
+                    self.assertIn(tapaus["sisaltaa"], tulos[1])
+        for tapaus in t["aihe"]:
+            with self.subTest(aihe=tapaus["prompti"], viesteja=tapaus["viesteja"]):
+                self.assertEqual(pv.aihe_vaihtuu(tapaus["prompti"], tapaus["viesteja"],
+                                                 t["aiemmat_laskuri"]), tapaus["odotus"])
 
     def test_rikkinainen_syote_ei_esta(self):
         p = subprocess.run([sys.executable, HOOK], input="ei jsonia",

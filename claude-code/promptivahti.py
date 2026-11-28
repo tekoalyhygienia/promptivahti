@@ -22,124 +22,64 @@ import sys
 import tempfile
 import time
 
+# --- Säännöt tiedostosta ----------------------------------------------------
+# Sanastot, lausekkeet, rajat ja vinkit ovat tiedostossa saannot.json, jota
+# myös selainlaajennus lukee. Näin versiot eivät ajaudu erilleen.
+
+SAANNOT_POLKU = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saannot.json")
+try:
+    with open(SAANNOT_POLKU, encoding="utf-8") as _f:
+        S = json.load(_f)
+except (OSError, ValueError):  # Ilman sääntöjä vahti päästää kaiken läpi.
+    sys.exit(0)
+
+RAJAT = S["rajat"]
+VINKIT = S["vinkit"]
+
+
+def _lauseke(nimi):
+    return re.compile(S["lausekkeet"][nimi], re.I)
+
+
+def _sanasto(nimi):
+    return set(S["sanastot"][nimi])
+
+
 # --- Asetukset (voi muuttaa ympäristömuuttujilla) ---------------------------
 
 OHITUS = os.environ.get("PROMPTIVAHTI_OHITUS", "--")
 # Montako omaa viestiä ketjussa, ennen kuin se lasketaan pitkäksi.
-PITKA_KETJU = int(os.environ.get("PROMPTIVAHTI_PITKA_KETJU", "20"))
+PITKA_KETJU = int(os.environ.get("PROMPTIVAHTI_PITKA_KETJU", RAJAT["pitka_ketju"]))
 # Missä kohdissa näytetään (estämätön) muistutus ketjun pituudesta.
-MUISTUTUKSET = (15, 30, 60, 100)
+MUISTUTUKSET = tuple(RAJAT["muistutukset"])
 # Monennestako omasta viestistä alkaen vahti ehdottaa uutta keskustelua,
 # kun aihe näyttää vaihtuvan.
-AIHE_KETJU = int(os.environ.get("PROMPTIVAHTI_AIHE_KETJU", "5"))
+AIHE_KETJU = int(os.environ.get("PROMPTIVAHTI_AIHE_KETJU", RAJAT["aihe_ketju"]))
 # Montako viimeisintä omaa viestiä aihevertailuun otetaan.
-AIHE_IKKUNA = 10
+AIHE_IKKUNA = RAJAT["aihe_ikkuna"]
 # Kuinka kauan (s) saman promptin uudelleenlähetys ohittaa vahdin.
 UUSINTA_AIKA = 15 * 60
 TILA_KANSIO = os.path.join(tempfile.gettempdir(), "promptivahti")
 
-# --- Sanastot ---------------------------------------------------------------
+# --- Sanastot ja lausekkeet -------------------------------------------------
 
-# Lyhyet kuittaukset, jotka ovat järkeviä sellaisenaan.
-KUITTAUKSET = {
-    "jatka", "jatketaan", "jatka vaan", "jatka eteenpäin", "kyllä", "joo",
-    "juu", "jep", "ok", "okei", "selvä", "kiitos", "kiitti", "hyvä", "käy",
-    "sopii", "ei", "ei kiitos", "tee se", "tee niin", "toteuta", "aja",
-    "aja testit", "hyväksyn", "näyttää hyvältä", "lopeta", "seis",
-    "continue", "go on", "go ahead", "yes", "no", "thanks", "thank you",
-    "proceed", "do it", "lgtm", "ok thanks", "sounds good", "stop",
-}
+KUITTAUKSET = _sanasto("kuittaukset")
+VIITTAUS_VERBIT = _sanasto("viittaus_verbit")
+VIITTAUS_PRONOMINIT = _sanasto("viittaus_pronominit")
+TAYTESANAT = _sanasto("taytesanat")
+YLEISSANAT = _sanasto("yleissanat")
 
-# Verbit ja pronominit, joista syntyy pelkkä viittaus ("korjaa tuo").
-VIITTAUS_VERBIT = {
-    "korjaa", "muuta", "paranna", "tee", "katso", "tarkista", "selitä",
-    "poista", "lisää", "vaihda", "päivitä", "kokeile", "yritä", "toista",
-    "uudestaan", "uudelleen", "fix", "change", "improve", "check",
-    "explain", "update", "remove", "redo", "retry", "again", "try",
-}
-VIITTAUS_PRONOMINIT = {
-    "tuo", "tämä", "se", "sitä", "tätä", "tuota", "ne", "nuo", "noi",
-    "näitä", "niitä", "noita", "siihen", "tähän", "tuohon", "sen", "tän",
-    "ton", "this", "that", "it", "these", "those",
-}
-TAYTESANAT = {
-    "vielä", "nyt", "vaan", "vain", "please", "pls", "kiitos", "pliis",
-    "vähän", "hieman", "myös", "ja", "just", "heti", "nopeasti", "kanssa",
-    "now", "quickly", "too", "also", "and", "the", "kunnolla", "paremmaksi",
-    "uudestaan", "uudelleen", "again",
-}
-
-VIRHE = re.compile(
-    r"\b(ei (vieläkään |enää |taaskaan )?toimi|toimii väärin|ei mene läpi|"
-    r"kaatuu|bugaa|hajosi|rikki|doesn'?t work|not working|still broken|"
-    r"broken|it fails)\b",
-    re.I,
-)
-
-KIRJOITUS_VERBIT = re.compile(
-    r"^\s*(kirjoita|laadi|luonnostele|muotoile|kirjoittaisitko|"
-    r"write|draft|compose)\b",
-    re.I,
-)
-KIRJOITUS_KOHTEET = re.compile(
-    r"\b(teksti\w*|postau\w*|julkaisu\w*|sähköpost\w*|artikkel\w*|"
-    r"blogi\w*|esittely\w*|kuvau\w*|mainos\w*|tiedote\w*|kirje\w*|"
-    r"puhe\w*|uutiskirje\w*|saate\w*)\b",
-    re.I,
-)
-KIRJOITUS_ALOITUS = re.compile(r"^\s*(tee|luo|tuota|create|make)\b", re.I)
-
-YLEISO = re.compile(
-    r"(kohdeyleisö|yleisö|lukija|kohderyhm|asiakk|sidosryhm|"
-    r"\b\w{3,}(ll|ill)e\b|\bfor\b|\baudience\b|\breaders?\b|"
-    r"aloittelij|asiantuntij|päättäj|johdolle|lapsille|nuorille)",
-    re.I,
-)
-PITUUS = re.compile(
-    r"(\d+|sanaa|sanan|merkkiä|merkin|lause|kappale|sivu|rivi|"
-    r"lyhy|pitkä|pituu|tiivi|ytimek|laaja|words?\b|characters|"
-    r"paragraphs?|short|long|brief|concise)",
-    re.I,
-)
-MUOTO = re.compile(
-    r"(lista|luettelo|taulukko|ranskalai|otsiko|väliotsik|sähköpost|"
-    r"postau|linkedin|instagram|facebook|twiit|tweet|markdown|kirje|"
-    r"muistio|essee|artikkel|tiedote|uutiskirje|dia|esitys|"
-    r"\bformat|bullet|table|email|e-mail|\bpost\b|memo|essay)",
-    re.I,
-)
-
+VIRHE = _lauseke("virhe")
+KIRJOITUS_VERBIT = _lauseke("kirjoitus_verbit")
+KIRJOITUS_KOHTEET = _lauseke("kirjoitus_kohteet")
+KIRJOITUS_ALOITUS = _lauseke("kirjoitus_aloitus")
+YLEISO = _lauseke("yleiso")
+PITUUS = _lauseke("pituus")
+MUOTO = _lauseke("muoto")
 # Merkit siitä, että pyynnöllä on konkreettinen kohde.
-KOHDE = re.compile(
-    r"(`|```|https?://|\b[\w.-]+\.(py|js|ts|tsx|jsx|md|html|css|json|ya?ml|"
-    r"toml|sh|go|rs|java|kt|swift|rb|php|c|h|cpp|sql|txt|csv)\b|"
-    r"[\w.-]*/[\w./-]+|\brivi(llä|ltä)? \d+|\bline \d+|\"[^\"]+\"|"
-    r"'[^']+'|«[^»]+»|”[^”]+”)",
-    re.I,
-)
-
+KOHDE = _lauseke("kohde")
 # Suorat merkit aiheen vaihdosta viestin alussa.
-AIHE_VAIHTUU = re.compile(
-    r"^\s*(toinen asia|toisena asiana|toinen juttu|eri asia|ihan eri|aivan eri|"
-    r"sitten jotain (ihan |aivan )?muuta|jotain (ihan |aivan )?muuta|uusi aihe|"
-    r"vaihdetaan aihetta|aiheesta toiseen|another (thing|question|topic)|"
-    r"different (topic|question)|new topic|unrelated|on another note|"
-    r"switching topics?|change of topic)\b",
-    re.I,
-)
-
-# Yleiset sanat, joita ei lasketa aiheen tunnisteiksi.
-YLEISSANAT = {
-    "että", "joka", "jotka", "mikä", "mitä", "miten", "miksi", "missä",
-    "kanssa", "myös", "vielä", "sitten", "kuin", "koska", "mutta", "tämä",
-    "tämän", "tässä", "tuon", "sitä", "niin", "kaikki", "voisitko", "voitko",
-    "haluan", "haluaisin", "pitää", "pitäisi", "tarvitsen", "olisi", "ovat",
-    "olla", "ollut", "tehdä", "tehdään", "jotain", "jonkin", "lisää",
-    "kerro", "katso", "tarkista", "korjaa", "kirjoita", "kiitos", "please",
-    "that", "this", "with", "from", "have", "would", "could", "should",
-    "what", "which", "about", "there", "their", "these", "those", "make",
-    "need", "want", "into", "also", "just", "some", "then", "than", "when",
-}
+AIHE_VAIHTUU = _lauseke("aihe_vaihtuu")
 
 TIIVISTYS = re.compile(r'"isCompactSummary":\s*true|"compact_boundary"')
 
@@ -223,7 +163,8 @@ def tarkista(prompti, viesteja):
     norm = normalisoi(teksti)
     ws = norm.split()
     pitka = viesteja >= PITKA_KETJU
-    kohde = bool(KOHDE.search(teksti)) or "\n" in teksti or len(teksti) > 160
+    kohde = (bool(KOHDE.search(teksti)) or "\n" in teksti
+             or len(teksti) > RAJAT["kohde_merkkeja"])
 
     if not ws or norm in KUITTAUKSET and not pitka:
         return None
@@ -233,63 +174,50 @@ def tarkista(prompti, viesteja):
     viittaus = not jaljelle and any(w in VIITTAUS_PRONOMINIT for w in ws)
 
     # 1. Virheilmoitus ilman virhettä: "ei toimi"
-    if len(ws) <= 8 and VIRHE.search(teksti) and not kohde:
-        return (
-            "virhe",
-            "Liitä mukaan virheilmoitus tai kerro, mitä odotit ja mitä "
-            "tapahtui. Silloin korjaus osuu kerralla oikeaan.",
-        )
+    if len(ws) <= RAJAT["virhe_sanoja"] and VIRHE.search(teksti) and not kohde:
+        return ("virhe", VINKIT["virhe"])
 
     # 2. Pelkkä viittaus ("korjaa tuo"), kun ketju on pitkä
-    if pitka and len(ws) <= 6 and not kohde:
-        if viittaus or (not jaljelle and len(ws) <= 2):
-            return (
-                "viittaus",
-                f"Ketjussa on jo noin {viesteja} viestiä, joten \"{teksti}\" voi "
-                "tarkoittaa montaa asiaa. Nimeä kohta, esimerkiksi tiedosto, "
-                "funktio tai lainaus, niin malli ei arvaa.",
-            )
+    if pitka and len(ws) <= RAJAT["viittaus_sanoja"] and not kohde:
+        if viittaus or (not jaljelle and len(ws) <= RAJAT["lyhyt_sanoja"]):
+            return ("viittaus", VINKIT["viittaus"]
+                    .replace("{viesteja}", str(viesteja)).replace("{teksti}", teksti))
         if norm in KUITTAUKSET:
             return None
 
     # 3. Kirjoitustehtävä ilman yleisöä, pituutta tai muotoa
     kirjoitus = KIRJOITUS_VERBIT.search(teksti) or (
         KIRJOITUS_ALOITUS.search(teksti) and KIRJOITUS_KOHTEET.search(teksti))
-    if kirjoitus and len(ws) <= 40:
+    if kirjoitus and len(ws) <= RAJAT["kirjoitus_sanoja"]:
         puuttuu = []
         if not YLEISO.search(teksti):
-            puuttuu.append("kenelle teksti on")
+            puuttuu.append(VINKIT["kirjoitus_puuttuu"]["yleiso"])
         if not PITUUS.search(teksti):
-            puuttuu.append("kuinka pitkä")
+            puuttuu.append(VINKIT["kirjoitus_puuttuu"]["pituus"])
         if not MUOTO.search(teksti):
-            puuttuu.append("missä muodossa")
+            puuttuu.append(VINKIT["kirjoitus_puuttuu"]["muoto"])
         if len(puuttuu) >= 2:
             if len(puuttuu) == 3:
                 lista = f"{puuttuu[0]}, {puuttuu[1]} ja {puuttuu[2]}"
             else:
                 lista = f"{puuttuu[0]} ja {puuttuu[1]}"
-            return (
-                "kirjoitus",
-                f"Kerro vielä, {lista}. Esimerkiksi \"LinkedIn-postaus "
-                "kuluttajille, noin 120 sanaa\" säästää korjauskierroksen.",
-            )
+            return ("kirjoitus", VINKIT["kirjoitus"].replace("{lista}", lista))
 
     # 4. Hyvin lyhyt pyyntö ilman kohdetta. Lyhyessä ketjussa "korjaa tuo"
     # viittaa edelliseen vastaukseen ja on siksi selvä.
-    if len(ws) <= 2 and not kohde and norm not in KUITTAUKSET and not viittaus:
-        return (
-            "lyhyt",
-            "Pyyntö on hyvin lyhyt. Lisää, mitä tarkalleen haluat ja mihin "
-            "se kohdistuu, niin vastaus osuu kerralla.",
-        )
+    if (len(ws) <= RAJAT["lyhyt_sanoja"] and not kohde and norm not in KUITTAUKSET
+            and not viittaus):
+        return ("lyhyt", VINKIT["lyhyt"])
 
     return None
 
 
 def aihesanat(teksti):
     """Sisältösanojen alut (5 merkkiä), jotta taivutusmuodot osuvat yhteen."""
-    return {w[:5] for w in sanat(teksti)
-            if len(w) >= 4 and w not in YLEISSANAT and not w.isdigit()}
+    alku = RAJAT["aihe_sanan_alku"]
+    return {w[:alku] for w in sanat(teksti)
+            if len(w) >= RAJAT["aihe_sanan_pituus"] and w not in YLEISSANAT
+            and not w.isdigit()}
 
 
 def aihe_vaihtuu(prompti, viesteja, aiemmat):
@@ -303,7 +231,7 @@ def aihe_vaihtuu(prompti, viesteja, aiemmat):
     if AIHE_VAIHTUU.search(prompti):
         return True
     uudet = aihesanat(prompti)
-    if len(uudet) < 4 or len(aiemmat) < 3:
+    if len(uudet) < RAJAT["aihe_uusia_sanoja"] or len(aiemmat) < RAJAT["aihe_aiempia_viesteja"]:
         return False
     vanhat = set()
     for v in aiemmat:
@@ -312,18 +240,14 @@ def aihe_vaihtuu(prompti, viesteja, aiemmat):
 
 
 def aihevinkki(prompti, viesteja, aiemmat, tila):
-    """Estämätön ehdotus uudesta keskustelusta, enintään kerran 10 viestin välein."""
+    """Estämätön ehdotus uudesta keskustelusta, enintään kerran aihe_vali viestin välein."""
     if not aihe_vaihtuu(prompti, viesteja, aiemmat):
         return None
     edellinen = tila.get("aihevinkki")
-    if edellinen is not None and viesteja - edellinen < 10:
+    if edellinen is not None and viesteja - edellinen < RAJAT["aihe_vali"]:
         return None
     tila["aihevinkki"] = viesteja
-    return (
-        "Promptivahti: aihe näyttää vaihtuvan. Uusi istunto tai /clear on "
-        "kevyempi, koska malli ei lue vanhaa ketjua jokaisella viestillä. "
-        "Jos tarvitset aiempaa, pyydä ensin lyhyt yhteenveto ja liitä se mukaan."
-    )
+    return VINKIT["claude_code"]["aihe"]
 
 
 def muistutus(viesteja, tila):
@@ -333,11 +257,7 @@ def muistutus(viesteja, tila):
     if ylitetyt - naytetyt:
         # Kaikki ohitetut rajat merkitään näytetyiksi, jotta muistutus tulee kerran.
         tila["muistutukset"] = sorted(naytetyt | ylitetyt)
-        return (
-            f"Promptivahti: ketjussa on noin {viesteja} viestiä. Jokainen "
-            "viesti lähettää koko ketjun uudelleen, joten /compact tai uusi "
-            "istunto aiheen vaihtuessa säästää selvästi."
-        )
+        return VINKIT["claude_code"]["muistutus"].replace("{viesteja}", str(viesteja))
     return None
 
 
@@ -378,11 +298,8 @@ def main():
         _, vinkki = tulos
         tila["estetty"] = {"tiiviste": tiiviste(teksti), "aika": time.time()}
         kirjoita_tila(session_id, tila)
-        syy = (
-            f"Promptivahti: {vinkki}\n"
-            f"(Haluatko lähettää sen silti? Hae viesti nuolella ↑ ja lähetä "
-            f"uudelleen, tai aloita se merkeillä {OHITUS}.)"
-        )
+        syy = (f"Promptivahti: {vinkki}\n"
+               + VINKIT["claude_code"]["ohitus"].replace("{ohitus}", OHITUS))
         print(json.dumps({"decision": "block", "reason": syy}, ensure_ascii=False))
         return 0
 

@@ -1,0 +1,42 @@
+{
+  "_ohje": "Yhteiset esimerkkitapaukset. Sekä Python-hookin (testit/test_promptivahti.py) että selainlaajennuksen (selain/testit/) testit ajavat nämä. 'odotus' on pysäyttävän säännön nimi tai null, kun prompti menee läpi.",
+  "tarkistus": [
+    {"prompti": "auta", "viesteja": 2, "odotus": "lyhyt"},
+    {"prompti": "selitä koodi", "viesteja": 2, "odotus": "lyhyt"},
+    {"prompti": "ei toimi", "viesteja": 2, "odotus": "virhe"},
+    {"prompti": "se ei vieläkään toimi", "viesteja": 2, "odotus": "virhe"},
+    {"prompti": "it's still broken", "viesteja": 2, "odotus": "virhe"},
+    {"prompti": "korjaa tuo", "viesteja": 25, "odotus": "viittaus", "sisaltaa": "25"},
+    {"prompti": "fix it", "viesteja": 25, "odotus": "viittaus"},
+    {"prompti": "kirjoita teksti tekoälyn energiankulutuksesta", "viesteja": 2, "odotus": "kirjoitus", "sisaltaa": "kenelle"},
+    {"prompti": "tee blogiteksti ilmastosta", "viesteja": 2, "odotus": "kirjoitus"},
+    {"prompti": "Lisää funktioon laske_co2() tiedostossa laskuri.py tarkistus, ettei Wh ole negatiivinen.", "viesteja": 2, "odotus": null},
+    {"prompti": "Kirjoita LinkedIn-postaus ympäristötietoisille asiantuntijoille, noin 120 sanaa, aiheena miksi 20. viesti maksaa enemmän kuin ensimmäinen.", "viesteja": 2, "odotus": null},
+    {"prompti": "mikä on CSRD?", "viesteja": 2, "odotus": null},
+    {"prompti": "Selitä lyhyesti, miten kontekstin kasvu lisää energiankulutusta.", "viesteja": 2, "odotus": null},
+    {"prompti": "aja testit ja korjaa epäonnistuvat", "viesteja": 2, "odotus": null},
+    {"prompti": "Kirjoita sähköposti asiakkaalle, kolme lyhyttä kappaletta.", "viesteja": 2, "odotus": null},
+    {"prompti": "jatka", "viesteja": 3, "odotus": null},
+    {"prompti": "kyllä", "viesteja": 3, "odotus": null},
+    {"prompti": "ok", "viesteja": 3, "odotus": null},
+    {"prompti": "korjaa tuo", "viesteja": 3, "odotus": null},
+    {"prompti": "jatka", "viesteja": 25, "odotus": null},
+    {"prompti": "ei toimi: `TypeError: undefined is not a function` rivillä 42", "viesteja": 2, "odotus": null},
+    {"prompti": "Käännä tämä \"Hyvää joulua\" ruotsiksi", "viesteja": 2, "odotus": null},
+    {"prompti": "", "viesteja": 2, "odotus": null}
+  ],
+  "aiemmat_laskuri": [
+    "Lisää laskuriin kenttä sähköverkon päästökertoimelle.",
+    "Päästökertoimen oletusarvo pitää olla Yhdysvaltain sähköverkko.",
+    "Laskurin tulos näyttää väärää päästömäärää, tarkista kaava.",
+    "Sähköverkon valinnan pitää näkyä myös laskurin tuloksissa."
+  ],
+  "aihe": [
+    {"prompti": "Toinen asia: miten Cloudflare Pagesin domain liitetään?", "viesteja": 8, "odotus": true},
+    {"prompti": "Kirjoita LinkedIn-postaus pienyrittäjille työpajan markkinoinnista, noin 120 sanaa.", "viesteja": 8, "odotus": true},
+    {"prompti": "Laskurin päästökertoimen pyöristys näyttää oudolta, korjaa se kahteen desimaaliin.", "viesteja": 8, "odotus": false},
+    {"prompti": "Toinen asia: miten Cloudflare Pagesin domain liitetään?", "viesteja": 3, "odotus": false},
+    {"prompti": "Jotain ihan muuta: paljonko on kello?", "viesteja": 5, "odotus": true},
+    {"prompti": "Jotain ihan muuta: paljonko on kello?", "viesteja": 4, "odotus": false}
+  ]
+}
