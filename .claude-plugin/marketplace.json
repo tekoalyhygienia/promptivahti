@@ -1,0 +1,11 @@
+{
+  "name": "tekoalyhygienia",
+  "owner": { "name": "Tekoälyhygienia" },
+  "plugins": [
+    {
+      "name": "promptivahti",
+      "source": "./claude-code",
+      "description": "Varoittaa heikosta promptista ennen lähetystä. Paikalliset säännöt, ei tekoälykutsua."
+    }
+  ]
+}

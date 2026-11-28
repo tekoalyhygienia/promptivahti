@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Promptivahdin testit. Aja: python3 testit/test_promptivahti.py"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HOOK = os.path.join(os.path.dirname(__file__), "..", "claude-code", "promptivahti.py")
+
+
+def ketju(viesteja):
+    """Tekee väliaikaisen transkriptin, jossa on annettu määrä käyttäjän viestejä."""
+    f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+    for i in range(viesteja):
+        f.write(json.dumps({"type": "user", "message": {"role": "user", "content": f"viesti {i}"}}) + "\n")
+        f.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "vastaus"}]}}) + "\n")
+    f.close()
+    return f.name
+
+
+class Promptivahti(unittest.TestCase):
+    def setUp(self):
+        self.tila = tempfile.mkdtemp()
+        self.n = 0
+
+    def aja(self, prompti, viesteja=2, session=None):
+        self.n += 1
+        syote = {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": session or f"testi-{self.id()}-{self.n}",
+            "transcript_path": ketju(viesteja),
+            "cwd": "/tmp",
+            "prompt": prompti,
+        }
+        env = dict(os.environ, TMPDIR=self.tila)
+        p = subprocess.run([sys.executable, HOOK], input=json.dumps(syote),
+                           capture_output=True, text=True, env=env, timeout=10)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout) if p.stdout.strip() else {}
+
+    def estetty(self, prompti, **kw):
+        tulos = self.aja(prompti, **kw)
+        self.assertEqual(tulos.get("decision"), "block", f"Piti estää: {prompti!r}")
+        return tulos["reason"]
+
+    def lapi(self, prompti, **kw):
+        tulos = self.aja(prompti, **kw)
+        self.assertNotEqual(tulos.get("decision"), "block",
+                            f"Piti päästää läpi: {prompti!r} -> {tulos.get('reason')}")
+        return tulos
+
+    # --- Huonot promptit ---
+    def test_liian_lyhyt(self):
+        self.assertIn("lyhyt", self.estetty("auta"))
+        self.estetty("selitä koodi")
+
+    def test_ei_toimi(self):
+        self.assertIn("virheilmoitus", self.estetty("ei toimi"))
+        self.estetty("se ei vieläkään toimi")
+
+    def test_viittaus_pitkassa_ketjussa(self):
+        syy = self.estetty("korjaa tuo", viesteja=25)
+        self.assertIn("25", syy)
+        self.estetty("fix it", viesteja=25)
+
+    def test_kirjoitus_ilman_tietoja(self):
+        syy = self.estetty("kirjoita teksti tekoälyn energiankulutuksesta")
+        self.assertIn("kenelle", syy)
+        self.estetty("tee blogiteksti ilmastosta")
+
+    # --- Hyvät promptit ---
+    def test_hyvat(self):
+        for p in [
+            "Lisää funktioon laske_co2() tiedostossa laskuri.py tarkistus, ettei Wh ole negatiivinen.",
+            "Kirjoita LinkedIn-postaus ympäristötietoisille asiantuntijoille, noin 120 sanaa, "
+            "aiheena miksi 20. viesti maksaa enemmän kuin ensimmäinen.",
+            "mikä on CSRD?",
+            "Selitä lyhyesti, miten kontekstin kasvu lisää energiankulutusta.",
+            "aja testit ja korjaa epäonnistuvat",
+        ]:
+            self.lapi(p)
+
+    def test_kuittaukset_lyhyessa_ketjussa(self):
+        for p in ["jatka", "kyllä", "ok", "korjaa tuo"]:
+            self.lapi(p, viesteja=3)
+
+    def test_jatka_pitkassa_ketjussa_menee_lapi(self):
+        self.lapi("jatka", viesteja=25)
+
+    def test_virhe_jossa_kohde_menee_lapi(self):
+        self.lapi("ei toimi: `TypeError: undefined is not a function` rivillä 42")
+
+    # --- Ohitukset ---
+    def test_ohitusmerkki(self):
+        self.lapi("-- auta")
+
+    def test_komennot(self):
+        self.lapi("/compact")
+        self.lapi("/help")
+
+    def test_uudelleenlahetys_ohittaa(self):
+        self.estetty("auta", session="sama")
+        self.lapi("auta", session="sama")
+        self.estetty("auta", session="sama")  # ohitus kuluu yhteen käyttöön
+
+    def test_pois_paalta(self):
+        os.environ["PROMPTIVAHTI"] = "off"
+        try:
+            self.lapi("auta")
+        finally:
+            del os.environ["PROMPTIVAHTI"]
+
+    # --- Muistutus ketjun pituudesta ---
+    def test_pitkan_ketjun_muistutus_kerran(self):
+        t = self.lapi("Lisää README.md:hen asennusohje.", viesteja=31, session="pitka")
+        self.assertIn("/compact", t.get("systemMessage", ""))
+        t = self.lapi("Lisää README.md:hen asennusohje.", viesteja=32, session="pitka")
+        self.assertNotIn("systemMessage", t)
+
+    def test_rikkinainen_syote_ei_esta(self):
+        p = subprocess.run([sys.executable, HOOK], input="ei jsonia",
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(p.stdout, "")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
